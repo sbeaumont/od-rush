@@ -47,8 +47,8 @@ def parse_entries_from_page(soup: BeautifulSoup) -> dict[str, Ranking]:
     results = dict()
     try:
         # Rare case (happens in test rounds) that no one scored for a category.
-        box_body = soup.find('div', class_='box-body').find_all('p')
-        if len(box_body) > 0 and box_body[0].text.strip() == 'No records found.':
+        card_body = soup.find('div', class_='card-body').find_all('p')
+        if len(card_body) > 0 and card_body[0].text.strip() == 'No records found.':
             print('No records found.')
             return {NOBODY_PLAYER: Ranking(0, NOBODY_PLAYER, 0)}
 

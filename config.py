@@ -1,13 +1,16 @@
 import json
+from pathlib import Path
 
-OUT_DIR = './out'
-CACHE_DIR = './cache'
+_PROJECT_ROOT = Path(__file__).resolve().parent
+
+OUT_DIR = str(_PROJECT_ROOT / 'out')
+CACHE_DIR = str(_PROJECT_ROOT / 'cache')
 OD_BASE = 'https://www.opendominion.net'
 VALHALLA_URL = f'{OD_BASE}/valhalla/round'
 
 
 def load_scoring_config(filename: str):
-    with open(filename) as f:
+    with open(_PROJECT_ROOT / filename) as f:
         return json.load(f)
 
 
@@ -19,6 +22,10 @@ v5_config = load_scoring_config('rush/rush_rankings_v5.json')
 v6_config = load_scoring_config('rush/rush_rankings_v6.json')
 
 ALL_BLOP_ROUNDS = {
+    75: v6_config, # Round 50
+    73: v6_config, # Round 49
+    72: v6_config, # Round 48
+    70: v6_config, # Round 47
     69: v6_config, # Round 46
     67: v5_config, # Round 45
     66: v4_config, # Round 44

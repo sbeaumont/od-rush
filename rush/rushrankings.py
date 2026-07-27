@@ -22,8 +22,61 @@ __version__ = "1.0"
 
 import re
 import statistics
+from dataclasses import dataclass
 
 from rush.rankingscraper import load_stats, get_all_land_sizes
+
+
+@dataclass
+class Category:
+    """Represents a scoring category with its configuration and calculation logic."""
+    name: str
+    rankings: list[str]
+    calculation: str
+    weight: float
+    small_land_max_penalty: float = 0.0
+    small_land_penalty_threshold: float | None = None
+    scaling_style: str = 'linear'
+    description: str = ''
+
+    @classmethod
+    def from_config(cls, name: str, config_dict: dict) -> 'Category':
+        """Create a Category instance from a configuration dictionary."""
+        return cls(
+            name=name,
+            rankings=config_dict['rankings'],
+            calculation=config_dict['calculation'],
+            weight=config_dict['weight'],
+            small_land_max_penalty=config_dict.get('small_land_max_penalty', 0.0),
+            small_land_penalty_threshold=config_dict.get('small_land_penalty_threshold', None),
+            scaling_style=config_dict.get('scaling_style', 'linear'),
+            description=config_dict.get('description', '')
+        )
+
+    def has_penalty(self) -> bool:
+        """Check if this category has a land penalty configured."""
+        return self.small_land_max_penalty > 0
+
+    def calculate_base_score(self, stats: dict, player_name: str) -> float:
+        """Calculate the base score (before penalties) for a player in this category."""
+        if self.calculation == 'average':
+            total = 0
+            for stat_name in self.rankings:
+                if player_name in stats[stat_name]:
+                    total += stats[stat_name][player_name].fs_score
+            return total / len(self.rankings) * self.weight
+
+        elif re.fullmatch(r'average of best (\d+)', self.calculation):
+            best = int(re.search(r'average of best (\d+)', self.calculation).group(1))
+            ranking_scores = []
+            for stat_name in self.rankings:
+                if player_name in stats[stat_name]:
+                    ranking_scores.append(stats[stat_name][player_name].fs_score)
+            best_scores = sorted(ranking_scores, reverse=True)[:best]
+            return sum(best_scores) / best * self.weight
+
+        else:
+            raise Exception(f"Unknown calculation method: {self.calculation}")
 
 
 def is_blop_stat(stat_name: str) -> bool:
@@ -67,45 +120,36 @@ def sanitize_name_for_csv(name: str) -> str:
     return name.replace(',', '_')
 
 
+def load_categories(config: dict) -> list[Category]:
+    """Convert config dictionary to list of Category objects."""
+    return [Category.from_config(name, cat_config) for name, cat_config in config.items()]
+
+
 def score_categories(config: dict, stats: dict, name: str, land_sizes: dict = None) -> dict:
     """Score a specific player on all categories of the scoring system for the round."""
+    categories = load_categories(config)
     result = dict()
-    for category_name, score_category in config.items():
-        category_score = 0
-        if score_category['calculation'] == 'average':
-            total = 0
-            for stat_name in score_category['rankings']:
-                if name in stats[stat_name]:
-                    total += stats[stat_name][name].fs_score
-            category_score = total / len(score_category['rankings']) * score_category['weight']
-        elif re.fullmatch(r'average of best (\d+)', score_category['calculation']):
-            best = int(re.search(r'average of best (\d+)', score_category['calculation']).group(1))
-            ranking_scores = list()
-            for stat_name in score_category['rankings']:
-                if name in stats[stat_name]:
-                    ranking_scores.append(stats[stat_name][name].fs_score)
-            best_scores = sorted(ranking_scores, reverse=True)[:best]
-            category_score = sum(best_scores) / best * score_category['weight']
-        else:
-            raise Exception(f"Unknown calculation method: {score_category['calculation']}")
 
-        # Apply small-land penalty if relevant
-        if land_sizes and name in land_sizes and 'small_land_max_penalty' in score_category:
-            penalty = score_category['small_land_max_penalty']
-            if penalty > 0:
-                min_land = min(land_sizes.values())
-                max_land = max(land_sizes.values())
-                threshold = score_category.get('small_land_penalty_threshold', None)
-                category_score = apply_low_land_penalty(
-                    category_score,
-                    land_sizes[name],
-                    min_land,
-                    max_land,
-                    penalty,
-                    threshold
-                )
+    # Calculate min/max land once if penalties are used
+    min_land = min(land_sizes.values()) if land_sizes else 0
+    max_land = max(land_sizes.values()) if land_sizes else 0
 
-        result[category_name] = category_score
+    for category in categories:
+        # Calculate base score
+        category_score = category.calculate_base_score(stats, name)
+
+        # Apply penalty if configured
+        if category.has_penalty() and land_sizes and name in land_sizes:
+            category_score = apply_low_land_penalty(
+                category_score,
+                land_sizes[name],
+                min_land,
+                max_land,
+                category.small_land_max_penalty,
+                category.small_land_penalty_threshold
+            )
+
+        result[category.name] = category_score
     return result
 
 
