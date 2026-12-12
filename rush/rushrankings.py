@@ -36,6 +36,7 @@ class Category:
     weight: float
     small_land_max_penalty: float = 0.0
     small_land_penalty_threshold: float | None = None
+    small_land_penalty_exponent: float = 0.5
     scaling_style: str = 'linear'
     description: str = ''
 
@@ -49,6 +50,7 @@ class Category:
             weight=config_dict['weight'],
             small_land_max_penalty=config_dict.get('small_land_max_penalty', 0.0),
             small_land_penalty_threshold=config_dict.get('small_land_penalty_threshold', None),
+            small_land_penalty_exponent=config_dict.get('small_land_penalty_exponent', 0.5),
             scaling_style=config_dict.get('scaling_style', 'linear'),
             description=config_dict.get('description', '')
         )
@@ -146,7 +148,8 @@ def score_categories(config: dict, stats: dict, name: str, land_sizes: dict = No
                 min_land,
                 max_land,
                 category.small_land_max_penalty,
-                category.small_land_penalty_threshold
+                category.small_land_penalty_threshold,
+                category.small_land_penalty_exponent
             )
 
         result[category.name] = category_score
@@ -185,7 +188,7 @@ def blop_scores_for_round(config: dict, round_number: int, with_categories=False
 def round_scores(config: dict, round_number: int, out_dir: str, with_categories=False):
     """Output the round scores in a CSV format that can be imported into a spreadsheet."""
     blop_scores = blop_scores_for_round(config, round_number, with_categories)
-    top_blop = sorted(blop_scores, key=lambda e: e[1], reverse=True)
+    top_blop = sorted((p for p in blop_scores if p[1] != 0), key=lambda e: e[1], reverse=True)
 
     # Get land sizes for all players
     all_land_sizes = get_all_land_sizes(round_number)
@@ -226,10 +229,11 @@ class Player:
         return ','.join(sorted_scores)
 
 
-def apply_low_land_penalty(score: float, player_land: float, min_land: float, max_land: float, max_penalty: float = 0.5, threshold: float = None) -> float:
+def apply_low_land_penalty(score: float, player_land: float, min_land: float, max_land: float, max_penalty: float = 0.5, threshold: float = None, exponent: float = 0.5) -> float:
     """
     Apply gradual penalty to a single score based on land size.
-    Uses a concave curve (square root) for more gradual penalty.
+    The penalty curve is land_ratio ** exponent: below 1 is concave (mild near the threshold),
+    1 is linear, above 1 is convex (harsh near the threshold).
 
     Args:
         score: The original score to adjust
@@ -240,6 +244,7 @@ def apply_low_land_penalty(score: float, player_land: float, min_land: float, ma
         threshold: Optional land size threshold. If specified, no penalty is applied above this
                   value, and penalty scales from 0% at threshold to max_penalty at min_land.
                   If None, uses max_land as the threshold (original behavior).
+        exponent: Shape of the penalty curve.
 
     Returns:
         Adjusted score with penalty applied
@@ -266,10 +271,7 @@ def apply_low_land_penalty(score: float, player_land: float, min_land: float, ma
     # Land ratio: 0 at min_land, 1 at effective_max
     land_ratio = (player_land - min_land) / (effective_max - min_land)
 
-    # Concave curve using square root
-    # At min land (ratio=0): sqrt(0) = 0 → multiplier = 1 - max_penalty
-    # At effective_max (ratio=1): sqrt(1) = 1 → multiplier = 1
-    multiplier = 1.0 - max_penalty * (1 - land_ratio ** 0.5)
+    multiplier = 1.0 - max_penalty * (1 - land_ratio ** exponent)
 
     return score * multiplier
 
@@ -283,7 +285,7 @@ def multiple_round_scores(config_versions_per_round: dict, round_numbers: list |
             if player not in player_scores:
                 player_scores[player] = Player(player, round_numbers)
             player_scores[player].add_round_score(nr, score)
-    top_blop_sorted = sorted(player_scores.values(), key=lambda e: e.total_score, reverse=True)
+    top_blop_sorted = sorted((p for p in player_scores.values() if p.total_score != 0), key=lambda e: e.total_score, reverse=True)
 
     with open(f'{out_dir}/R{round_numbers[0]} Last {len(round_numbers)} Rounds - full.txt', 'w') as f:
         for player in top_blop_sorted:

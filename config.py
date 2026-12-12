@@ -20,8 +20,11 @@ v3_config = load_scoring_config('rush/rush_rankings_v3.json')
 v4_config = load_scoring_config('rush/rush_rankings_v4.json')
 v5_config = load_scoring_config('rush/rush_rankings_v5.json')
 v6_config = load_scoring_config('rush/rush_rankings_v6.json')
+v7_config = load_scoring_config('rush/rush_rankings_v7.json')
 
 ALL_BLOP_ROUNDS = {
+    78: v7_config, # Round 52
+    76: v6_config, # Round 51
     75: v6_config, # Round 50
     73: v6_config, # Round 49
     72: v6_config, # Round 48
