@@ -2,3 +2,6 @@
 .venv
 out
 cache/**
+/kamikaze_dump/
+/lore_dump/
+/homepage_versions/
